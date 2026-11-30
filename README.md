@@ -38,7 +38,7 @@ Before your AI writes Spotify code, it checks rules drawn from real dashboards a
 - 💚 **Save and Follow buttons that stay true** — re-checked only while they're on screen
 - 💿 **Albums, singles and EPs told apart** — the API has no EP type; track count decides
 - ⏸️ **Still accurate while paused** — reads the Mac desktop app when the API sees no device
-- 🧹 **Safe bulk changes** — podcast cleanup keeps an undo list; renames touch only your playlists
+- 🧹 **Bulk changes you can undo** — failed moves put tracks back; podcast unfollows keep a list
 
 ---
 
