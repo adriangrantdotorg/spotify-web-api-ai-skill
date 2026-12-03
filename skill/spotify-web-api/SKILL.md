@@ -204,16 +204,16 @@ There is no "which of my playlists contain track X" endpoint, so dashboards keep
 *Trigger:* a tool reads or changes REPEAT (or shuffle) and Spotify on the Mac is paused, or a write fails with
 `missing device id`, `NO_ACTIVE_DEVICE` / 404, or a read says repeat "off" while Spotify's button is lit.
 *Discrimination:* once Spotify has been paused a while it has no ACTIVE device as far as the servers know. Then
-`GET /me/player` (`device` null) and CLI clients built on the Web API or Connect (repeat `""`)
-all report repeat off whatever the app shows, and every write route fails: with or without a `device_id`, through the
-Web API or Connect, writes answer "missing device id", and a transfer to the device answers 429. (With the device
-recently active, a write that passes its `device_id` DOES work, so a passing test proves little.) A playing Spotify is not this case.
+`GET /me/player` returns `device` null and reports repeat off whatever the app shows, and every write route fails:
+`PUT /me/player/repeat` with or without a `device_id` answers "missing device id" or `NO_ACTIVE_DEVICE`, and
+transferring playback can answer 429. (With the device recently active, a write with an explicit `device_id` DOES
+work, so a passing test proves little.) A playing Spotify is not this case.
 *Action:*
 1. Treat a read with no device as BLIND, not as "off": keep the last known state (persist it), never overwrite it.
-   **Read the producer's REAL shape:** a local service that relays playback state may give `device` as the device NAME
-   (a string), with the whole playback object null when there is no device, not a nested object. A check like
-   `device is [String: Any]` then reads every message as blind, while tests pass on invented `["id": …]` fixtures.
-   Before writing the check, fetch one real response from the producer and copy it into the test.
+   **Read the producer's REAL shape:** a local service that relays playback state may send `device` as the device
+   NAME (a string) and `playback` as null when there is no device, not an object with an `id`. A check like
+   `device is [String: Any]` then reads every message as blind, while tests pass on invented `["id": …]`
+   fixtures. Before writing the check, capture a real response from the producer and copy it into the test.
 2. Read the desktop app instead: Spotify's window content is hidden from accessibility (only its menus are exposed;
    `AXManualAccessibility` is unsupported, `AXEnhancedUserInterface` not implemented), but **Playback ▸ Repeat**
    carries `AXMenuItemMarkChar` = `✓` while repeat is on, even with the menu closed (follows a change within ~0.5 s;
@@ -222,38 +222,38 @@ recently active, a write that passes its `device_id` DOES work, so a passing tes
    Needs Accessibility for the reading app.
 3. **AppleScript `repeating` is album / playlist repeat ONLY.** *Trigger:* you are about to turn repeat off
    with `tell application id "com.spotify.client" to set repeating to false`. *Discrimination:* with repeat-one on,
-   `repeating` already reads false, so the set "succeeds" with its read-back and changes nothing: a status app
-   removed its 🔂 while Spotify kept repeat-one. It is unproven for album repeat too: one app's log showed 7 tries,
-   every read-back "still on". *Action:* never use it for repeat-one; turn repeat-one off through the Web API (`PUT /me/player/repeat?state=off`, first without and then with
-   this Mac's `device_id`), and treat a read-back of `repeating` as no proof of anything; confirm
+   `repeating` already reads false, so the set "succeeds" with its read-back and changes nothing: a menu-bar
+   indicator removed its 🔂 while Spotify kept repeat-one. It is unreliable for album repeat too: in one log, 7 tries
+   all read back "still on". *Action:* never use it for repeat-one; turn repeat-one off through the Web API (`PUT /me/player/repeat?state=off`, then retry
+   with `device_id=<this Mac's id>`), and treat a read-back of `repeating` as no proof of anything; confirm
    with the menu ✓ or the next poll. Needs the one-time Automation prompt (`NSAppleEventsUsageDescription`).
 4. **Which track the app is on, while paused.** *Trigger:* a tool needs the CURRENT track or
-   album (not repeat) while paused. *Discrimination:* a poller that falls back to `recently_played` when the
-   API has no device misleads, because recently-played skips tracks never played long enough: paused on Toxic, it gave Open Letter.
-   *Action:* read `id of current track` from the Spotify app through AppleScript (from a process that already has the Automation grant), then `GET /tracks/<id>` for its album; the poller and recently-played are the
-   fallback when the app isn't running.
+   album (not repeat) while paused. *Discrimination:* a poller that falls back to `GET /me/player/recently-played` when the
+   API has no device is wrong here, and recently-played skips tracks never played long enough: paused on Toxic, it gave Open Letter.
+   *Action:* read `id of current track` from the Spotify app through AppleScript (needs the one-time Automation grant),
+   then `GET /tracks/<id>` for its album; recently-played is the fallback when the app isn't running.
 
 ## 14. Saved albums and followed artists have NO change signal: re-ask while the answer is on screen
 
 *Trigger:* a UI shows "IN LIBRARY ✓ / SAVE TO LIBRARY" (`GET /me/albums/contains`) or "FOLLOWING / FOLLOW"
 (`GET /me/following/contains`), and the user can change either one in the Spotify app. *Discrimination:* the desktop app's
 `com.spotify.client.PlaybackStateChanged` notification covers playback only, and no Web API endpoint pushes library or
-follow changes; a value read once when the album loads stays wrong until the album changes (save an album in Spotify
-and the panel keeps showing SAVE TO LIBRARY). Extra API calls eat into the rate limit, so never a
-blanket timer. *Action:* re-ask ONLY while the panel showing it is open AND the window is on screen (paused while hidden,
+follow changes; a value read once when the album loads stays wrong until the album changes (an album saved in Spotify
+still shows SAVE TO LIBRARY). Extra API calls spend rate-limit budget, so never a blanket timer. *Action:* re-ask ONLY while the panel showing it is open AND the window is on screen (paused while hidden,
 minimized or closed: zero requests): the album every 20 s (one `contains` call), the follow every 60 s, both at once when
 the window comes back on screen or gains focus (with a 3 s gap so the two events don't double). Skip a tick while a button
 press is in flight, and re-render only when an answer CHANGED (a rebuild restarts the panel's animations). Reset the shown
 value to "unknown" when the album changes, so a stale answer never shows on the next album.
 
 **Spotify in front = ask FAST.** *Trigger:* the re-ask above leans on "the window gains focus" to catch a
-change made in Spotify. *Discrimination:* a dashboard that sits on screen BESIDE Spotify never loses visibility and
-never regains focus, so every follow waited for the 60 s tick. A focus or on-screen event only helps when the user switches
+change made in Spotify. *Discrimination:* a dashboard that sits on screen BESIDE Spotify, so it never loses visibility and
+never regains focus; every follow waited for the 60 s tick. A focus or on-screen event only helps when the user switches
 windows on top of each other. *Action:* the native shell watches `NSWorkspace.didActivateApplicationNotification`
 (passive, no permission prompt) for bundle id `com.spotify.client` and tells the page; while Spotify is in front, re-ask
 both every 4 s for at most 2 minutes, and once more the moment Spotify loses the front. Zero extra calls any other time.
-Seed the state at launch from `NSWorkspace.shared.frontmostApplication` and send it to every new window. Guard: a test that stubs the library and follow fetch (Spotify's answer flips under it, no real
-follow or save) and fails if the button does not catch up within 5 s, or the fast mode never ends.
+Seed the state at launch from `NSWorkspace.shared.frontmostApplication` and send it to every new window. Guard: a test that
+stubs the library call (Spotify's answer flips under it, no real follow or save) and fails if the button does not catch
+up within 5 s, or the fast mode never ends.
 
 ## 15. Release type (album / single / EP), and Web API waits a person sits through
 
@@ -261,9 +261,10 @@ follow or save) and fails if the button does not catch up within 5 s, or the fas
 user waits on (a summon, a button) goes through the Web API.
 *Discrimination:* `album_type` has no EP value: Spotify files EPs AND some full projects under "single" (Jass Clutch's
 16-track "It's Clutch" is a "single"), so "a single with ≥4 tracks is an EP" called it an EP. Separately, Web API
-requests time out at 15 s on some evenings (a polling daemon can log `poll error: … timed out` several times in one evening): a caller that gave up at 4 s reported "daemon isn't answering" while the daemon was up, and a fallback to
+requests time out at 15 s on some evenings (a poller can log `poll error: … timed out` several times in one
+evening): a caller that gave up at 4 s reported "daemon isn't answering" while the daemon was up, and a fallback to
 the last-polled track filed a review under the WRONG song.
-*Action:* (1) one producer for the type: one function (e.g. `albumKind`):
+*Action:* (1) one producer for the type: a single `albumKind` function:
 a "single" with 1-3 tracks is a single, 4-6 an EP, 7+ an album (Spotify's own release rules); other code mirrors it and
 names it as the source. (2) A user-facing wait on the Web
 API runs in the background with a visible waiting state, waits at least 16 s, and tells a timeout ("Spotify is slow")
@@ -274,3 +275,9 @@ never stand in the poller's older one: fail and say why.
 
 *   **Filter strictly on ownership AND exact prefix:** When migrating a naming prefix across existing playlists (e.g. changing `"Old Prefix "` to `"New Prefix "`), match `owner.id == current_user_id` AND `name.startswith(old_prefix)` — never a loose substring check, which sweeps in followed playlists you don't own alongside sibling-mode or legacy date-first titles.
 *   **Pace metadata writes and verify the live state:** Send `playlist_change_details` (`PUT /playlists/{id}`) through your 429 `Retry-After` wrapper with a short pause (~0.2 s) between calls so dozens of updates don't burst into Spotify's rolling 30-second rate-limit window, then re-scan `/me/playlists` afterward to confirm zero old-prefix playlists remain.
+
+## 17. Full-library playlist & track search with near-zero API calls
+
+*   **Store a local SQLite index (`playlists`, `tracks`, `playlist_tracks`) synced via `snapshot_id` diffing:** Fetching every playlist on every search hits rate limits, and a membership cache that tracks only subscribed playlists' URIs can't answer it. Keep a normalized SQLite database (`library.db`) keyed by `(playlist_id, position)` in `playlist_tracks` so duplicate tracks inside a playlist keep exact order.
+*   **Incremental daily sync:** Compare `/me/playlists`'s `snapshot_id` and `tracks_total` against stored `synced_snapshot_id` and `item_count`, and fetch `/playlists/{id}/items` (falling back to `/tracks` on 404) **only** for new, unsynced, or changed playlists — typically 0 to a handful of requests per day after the one-time polite backfill (spaced ~1.2 s apart, pausing on 429 `Retry-After` and while initial cache warm-up runs).
+*   **Share fetches and update in place:** When indexing a subscribed playlist, feed its `uri` + `added_at` list directly into that membership cache instead of fetching twice, and apply local add/remove actions (`applyTrackChange`) straight to `library.db` so queries stay current with zero extra API traffic.
