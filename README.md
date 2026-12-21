@@ -17,7 +17,7 @@
 
 | | 😩 Without this Skill | 😌 With this Skill |
 | --- | :---: | :---: |
-| 🔁 Tries until it stops hitting 429s | 🧪 3–5 | **1** |
+| 🔁 Tries until it stops hitting 429s | 🧪 3–5 | **🧪 1** |
 | 📄 Calls to read a 1,000-track playlist | 50 (default `limit=20`) | **10** (`limit=100`) |
 | 🙈 Polls per hour in a hidden tab | 360 | **60** |
 | 🔎 Calls per search across 300 playlists | 300+ | **0** (local index) |
@@ -36,8 +36,8 @@ Before your AI writes Spotify code, it checks rules drawn from real dashboards a
 - 📋 **Playlists in the exact order you meant** — audits the live playlist and repairs any drift
 - 🔑 **Sign-ins that don't expire by surprise** — shows the re-sign-in date, six months from approval
 - 🎛️ **Controls that behave** — repeat holds until Spotify catches up; Previous restarts track one
-- 🔎 **Search your whole library instantly** — a local index synced only when playlists change
-- 💿 **Albums, singles and EPs told apart** — the API has no EP type; track count decides
+- 🔎 **Search your whole library instantly** — a local index that re-reads only changed playlists
+- 🤫 **Songs that start without stealing focus** — plays through the API, so Spotify's window stays put
 - ⏸️ **Still accurate while paused** — reads the Mac desktop app when the API sees no device
 - 🧹 **Bulk changes that stay safe** — failed moves put tracks back; renames touch only your playlists
 
